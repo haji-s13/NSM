@@ -89,6 +89,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [syncedUser, setSyncedUser] = useState<string | null>(null); // account whose settings are loaded
   const lastSaved = useRef<string>("");
+  /** Edits made while the account is loading, replayed onto the loaded settings so they aren't lost. */
+  const pendingEdits = useRef<((s: Settings) => Settings)[] | null>(null);
   const legacy = useRef<Settings | null>(null);                          // settings an older version kept in this browser
   const current = useRef<Settings>(settings);
   current.current = settings;
@@ -157,19 +159,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => sub.subscription.unsubscribe();
   }, []);
 
+  // Every change goes through edit(): while the account loads, it's also queued for replay.
+  const edit = useCallback((fn: (s: Settings) => Settings) => {
+    pendingEdits.current?.push(fn);
+    setSettings(fn);
+  }, []);
   const update = useCallback((patch: Partial<Settings> | ((s: Settings) => Partial<Settings>)) => {
-    setSettings((s) => ({ ...s, ...(typeof patch === "function" ? patch(s) : patch) }));
-  }, []);
+    edit((s) => ({ ...s, ...(typeof patch === "function" ? patch(s) : patch) }));
+  }, [edit]);
   const updateHyrox = useCallback((patch: Partial<HyroxSettings>) => {
-    setSettings((s) => ({ ...s, hyrox: { ...s.hyrox, ...patch } }));
-  }, []);
-  const replaceSettings = useCallback((s: Settings) => { setSettings(normalizeSettings(s)); }, []);
+    edit((s) => ({ ...s, hyrox: { ...s.hyrox, ...patch } }));
+  }, [edit]);
+  const replaceSettings = useCallback((next: Settings) => { edit(() => normalizeSettings(next)); }, [edit]);
 
   // Signed in: load this account's settings (or start it from an older saved plan), then keep them saved.
   useEffect(() => {
-    if (!user) { setSyncedUser(null); setSaveState("guest"); setSaveError(null); lastSaved.current = ""; setSettings(normalizeSettings({})); return; }
+    if (!user) { pendingEdits.current = null; setSyncedUser(null); setSaveState("guest"); setSaveError(null); lastSaved.current = ""; setSettings(normalizeSettings({})); return; }
     let cancelled = false;
     setSaveState("loading");
+    pendingEdits.current = [];
     (async () => {
       try {
         let s = await loadAccountSettings();
@@ -179,11 +187,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
           await saveAccountSettings(user.id, s);
         }
         if (cancelled) return;
-        const n = normalizeSettings(s);
-        lastSaved.current = JSON.stringify(n);
-        setSettings(n); setSyncedUser(user.id); setSaveState("saved"); setSaveError(null);
+        const loaded = normalizeSettings(s);
+        // Changes made while loading (e.g. new season dates) go on top of the account's settings,
+        // and the autosave below saves them.
+        const edits = pendingEdits.current || [];
+        pendingEdits.current = null;
+        const n = edits.length ? normalizeSettings(edits.reduce((acc, f) => f(acc), loaded)) : loaded;
+        lastSaved.current = JSON.stringify(loaded);
+        setSettings(n); setSyncedUser(user.id); setSaveState(edits.length ? "saving" : "saved"); setSaveError(null);
       } catch (e) {
         if (cancelled) return;
+        pendingEdits.current = null;
         setSaveState("error"); setSaveError(accountError(e));
       }
     })();
