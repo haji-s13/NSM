@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useApp } from "@/components/app-provider";
-import { addDays, BLOCK_WEEKS, MAX_WEEKS, newId, type Race, type Vacation } from "@/lib/calendar";
+import { addDays, BLOCK_WEEKS, defaultEnd, MAX_WEEKS, newId, type Race, type Vacation } from "@/lib/calendar";
 import { fmtShortDate, isoDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -52,7 +52,7 @@ export function SeasonCard() {
         <div className="grid grid-cols-2 gap-4 md:max-w-xl">
           <div className="flex min-w-0 flex-col gap-2">
             <Label htmlFor="season-start" className="flex flex-wrap items-baseline gap-x-2">Start <span className="font-extralight text-muted-foreground">from its Monday</span></Label>
-            <Input id="season-start" type="date" value={s.startDate} onChange={(e) => e.target.value && update({ startDate: e.target.value })} />
+            <Input id="season-start" type="date" value={s.startDate} onChange={(e) => { const v = e.target.value; if (v) update((cur) => ({ startDate: v, ...(cur.endDate <= v && { endDate: defaultEnd(v) }) })); }} />
           </div>
           <div className="flex min-w-0 flex-col gap-2">
             <Label htmlFor="season-end" className="flex flex-wrap items-baseline gap-x-2">End <span className="font-extralight text-muted-foreground">to its Sunday</span></Label>
