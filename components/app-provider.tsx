@@ -170,8 +170,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!user) { setSyncedUser(null); setSaveState("guest"); setSaveError(null); lastSaved.current = ""; setSettings(normalizeSettings({})); return; }
     let cancelled = false;
     setSaveState("loading");
-    // Anything edited while the account loads is kept: we re-apply those fields on top of the loaded settings.
-    const before = current.current;
     (async () => {
       try {
         let s = await loadAccountSettings();
@@ -181,13 +179,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
           await saveAccountSettings(user.id, s);
         }
         if (cancelled) return;
-        const loaded = normalizeSettings(s);
-        const now = current.current as unknown as Record<string, unknown>;
-        const was = before as unknown as Record<string, unknown>;
-        const edited = Object.keys(now).filter((k) => JSON.stringify(now[k]) !== JSON.stringify(was[k]));
-        const n = edited.length ? normalizeSettings({ ...loaded, ...Object.fromEntries(edited.map((k) => [k, now[k]])) }) : loaded;
-        lastSaved.current = JSON.stringify(loaded); // so the merged edits are saved by the autosave below
-        setSettings(n); setSyncedUser(user.id); setSaveState(edited.length ? "saving" : "saved"); setSaveError(null);
+        const n = normalizeSettings(s);
+        lastSaved.current = JSON.stringify(n);
+        setSettings(n); setSyncedUser(user.id); setSaveState("saved"); setSaveError(null);
       } catch (e) {
         if (cancelled) return;
         setSaveState("error"); setSaveError(accountError(e));
@@ -201,16 +195,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const json = JSON.stringify(settings);
     if (json === lastSaved.current) return;
     setSaveState("saving");
-    const save = async () => {
+    const t = setTimeout(async () => {
       try { await saveAccountSettings(user.id, settings); lastSaved.current = json; setSaveState("saved"); setSaveError(null); }
       catch (e) { setSaveState("error"); setSaveError(accountError(e)); }
-    };
-    const t = setTimeout(save, 800);
-    // Leaving or backgrounding the app straight after a change: save now instead of losing it.
-    const flush = () => { if (document.visibilityState === "hidden" && lastSaved.current !== json) { clearTimeout(t); save(); } };
-    document.addEventListener("visibilitychange", flush);
-    window.addEventListener("pagehide", flush);
-    return () => { clearTimeout(t); document.removeEventListener("visibilitychange", flush); window.removeEventListener("pagehide", flush); };
+    }, 800);
+    return () => clearTimeout(t);
   }, [settings, syncedUser, user]);
 
   const setScreen = useCallback((s: Screen) => {
